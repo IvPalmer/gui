@@ -52,7 +52,7 @@ const BUILT = new Set([
 const IGNORED = /(^|\/)(\.git|DerivedData|build|\.build|node_modules|Pods|xcuserdata)(\/|$)/
 
 const say = (line) => process.stdout.write(`${line}\n`)
-const source = ['-' + (isWorkspace ? 'workspace' : 'project'), project]
+const source = [`-${isWorkspace ? 'workspace' : 'project'}`, project]
 
 function xcodebuild(rest) {
   const result = spawnSync('/usr/bin/xcrun', ['xcodebuild', ...source, ...rest], {
