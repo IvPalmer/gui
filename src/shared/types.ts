@@ -177,6 +177,11 @@ export interface ProjectInfo {
   productionScript: string | null
   /** An Expo app, which a phone shows in Expo Go: how its server is started. Null for any other. */
   expo: ExpoStart | null
+  /**
+   * A native iOS app, which a phone shows as Xcode builds it: its Xcode project or workspace
+   * (POSIX path relative to the root). Null for any other.
+   */
+  native: { project: string } | null
 }
 
 export interface ExpoStart {

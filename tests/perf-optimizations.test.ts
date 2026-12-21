@@ -95,6 +95,7 @@ describe('setup and start-watch performance helpers', () => {
       devScript: 'vite',
       productionScript: null,
       expo: null,
+      native: null,
       custom: null,
     }
     const sigA = await startSignature(project)

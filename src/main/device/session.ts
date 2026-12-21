@@ -183,6 +183,12 @@ export class DeviceSession {
     return this.driver.screenshot()
   }
 
+  /** The accessibility tree of the screen as JSON; null when the phone can't say. */
+  async describe(): Promise<string | null> {
+    this.assertRunning()
+    return (await this.driver.describe?.()) ?? null
+  }
+
   /**
    * Sends the screen's frames to `port` (shared/device.ts), instead of the one before it. Once
    * the port closes, whoever touched the screen there can't lift their fingers: they lift.

@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, posix, relative, sep } from 'node:path'
 import type { PackageManager, ProjectInfo, WorkspaceApp } from '../shared/types'
 import type { Framework } from './analytics-queue'
+import { findXcodeProject, nativeDevCommand } from './native-ios'
 
 export const LOCKFILES: [string, PackageManager][] = [
   ['bun.lock', 'bun'],
@@ -743,6 +744,7 @@ export async function detectProject(
     custom: null,
     productionScript: script || expo ? null : rootChoice.production,
     expo: null,
+    native: null,
     ...(expo && expoStart(expo, script, packageManager)),
   })
 
@@ -762,7 +764,17 @@ export async function detectProject(
   const candidates = [...(rootApp ? [rootApp] : []), ...(await findApps(root, pkg))]
   // Nothing to choose between: the root's script, runner or not.
   if (candidates.length <= 1 && (rootApp || candidates.length === 0)) {
-    return { project: run(rootScript, null, rootExpo), apps: [], choosing: false }
+    const project = run(rootScript, null, rootExpo)
+    // No web app here: an Xcode project builds a native iOS app for a phone to show.
+    const xcode = !project.devCommand && !project.expo && (await findXcodeProject(root))
+    if (xcode) {
+      return {
+        project: { ...project, devCommand: nativeDevCommand(xcode), native: { project: xcode } },
+        apps: [],
+        choosing: false,
+      }
+    }
+    return { project, apps: [], choosing: false }
   }
 
   const apps = candidates.map(({ dir, name }) => ({ dir, name }))
