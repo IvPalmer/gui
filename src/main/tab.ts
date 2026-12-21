@@ -159,6 +159,7 @@ import { recordInstall } from './install-state'
 import { crashFailure, loadFailure } from './load-failure'
 import { describeTurns } from './mcp-app-tools'
 import { startMcpServer } from './mcp-server'
+import { NativeViews, openNativeApp } from './native-ios'
 import { NODE } from './node-paths'
 import { nodeRuntime } from './node-runtime'
 import { nodeRanges, nodeVersionIn, oldestAllowed, wantsGuiNode } from './node-version'
@@ -400,6 +401,7 @@ const boardProject = (root: string, name: string): ProjectInfo => ({
   custom: null,
   productionScript: null,
   expo: null,
+  native: null,
 })
 
 /** Bounded wait for an initial remote preview load so unreachable servers don't hang MCP calls. */
@@ -420,6 +422,7 @@ const remoteProject = (origin: string, name: string): ProjectInfo => ({
   custom: null,
   productionScript: null,
   expo: null,
+  native: null,
 })
 
 /**
@@ -3185,7 +3188,8 @@ export class ProjectTab implements ChatPanelOwner {
   private showSavedTarget() {
     const { project, preview } = this.state
     if (!project) return
-    const target = getPrefs().previewTargets[project.root] ?? (project.expo ? 'iphone' : 'web')
+    const target =
+      getPrefs().previewTargets[project.root] ?? (project.expo || project.native ? 'iphone' : 'web')
     if (target !== preview.target) this.showTarget(target)
   }
 
@@ -3221,6 +3225,17 @@ export class ProjectTab implements ChatPanelOwner {
     }
     const open: OpenApp = async (url, phone) => {
       const { project } = this.state
+      if (project?.native) {
+        const driver = await openNativeApp(url, phone)
+        if (!driver || phone.signal.aborted) return
+        const views = new NativeViews(project.root, async () => {
+          const device = resources.device
+          return device?.state.status === 'running' ? device.describe() : null
+        })
+        phone.signal.addEventListener('abort', () => views.close(), { once: true })
+        resources.nativeViews = views
+        return
+      }
       if (!project?.expo) return openPage(url, phone)
       const driver = await openExpoApp(url, phone, project)
       const device = driver?.named()
@@ -4819,7 +4834,8 @@ export class ProjectTab implements ChatPanelOwner {
     const { state } = device
     if (state.status !== 'running') throw new Error('the phone isn’t running')
     const { scale } = state
-    const found = await this.resources.expoViews?.viewAt(pointFromDevice(at, scale), signal)
+    const views = this.resources.nativeViews ?? this.resources.expoViews
+    const found = await views?.viewAt(pointFromDevice(at, scale), signal)
     if (signal.aborted || this.resources.device !== device) return null
     if (!found || found.kind === 'none') {
       throw new NotPicked(

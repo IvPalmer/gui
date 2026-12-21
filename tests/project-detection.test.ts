@@ -506,6 +506,7 @@ describe('the framework usage data names', () => {
     custom: null,
     productionScript: null,
     expo: null,
+    native: null,
   })
 
   test('the dev server command its start script runs', () => {

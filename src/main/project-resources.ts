@@ -4,6 +4,7 @@ import type { DevServer } from './dev-server'
 import type { ExpoViews } from './device/expo-views'
 import type { DeviceSession } from './device/session'
 import type { RunningMcpServer } from './mcp-server'
+import type { NativeViews } from './native-ios'
 import type { PreviewTools } from './preview-tools'
 import type { Recordings } from './recordings'
 import type { StartWatch } from './start-watch'
@@ -21,6 +22,8 @@ export class ProjectResources {
   device: DeviceSession | null = null
   /** Finds an Expo app's views on that phone (device/expo-views.ts) */
   expoViews: ExpoViews | null = null
+  /** Finds a native iOS app's views on that phone (native-ios.ts) */
+  nativeViews: NativeViews | null = null
   terminals: Terminals | null = null
   chat: ChatController | null = null
   recordings: Recordings | null = null
@@ -100,10 +103,12 @@ export class ProjectResources {
 
   /** Ends the phone, if there is one. Nothing waits: the next phone waits for what it held. */
   closeDevice() {
-    const { device, expoViews } = this
+    const { device, expoViews, nativeViews } = this
     this.device = null
     this.expoViews = null
+    this.nativeViews = null
     expoViews?.close()
+    nativeViews?.close()
     void device?.dispose()
   }
 

@@ -31,6 +31,8 @@ export interface Native {
     ): Promise<void>
     screenshot(screen: number, maxWidth: number): Promise<Uint8Array>
   }
+  /** The accessibility tree of the simulator's screen, as JSON */
+  axDescribe?(udid: string): Promise<string>
   SimHID: new (
     udid: string,
   ) => {
@@ -203,6 +205,11 @@ export class Phone {
   async screenshot(id: number) {
     const png = await this.capture.screenshot(MAIN_SCREEN, 0).catch(() => null)
     this.send({ is: 'picture', id, png: png && new Uint8Array(png) })
+  }
+
+  async describe(id: number) {
+    const json = (await this.native.axDescribe?.(this.udid).catch(() => null)) ?? null
+    this.send({ is: 'described', id, json })
   }
 
   input(input: HelperInput) {

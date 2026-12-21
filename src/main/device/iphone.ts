@@ -264,6 +264,11 @@ export class IPhone implements DeviceDriver {
     if (!this.disposed) this.helper?.send({ do: 'refresh' })
   }
 
+  /** The accessibility tree of the screen, as serve-sim gives it; null when it can't be read. */
+  describe(): Promise<string | null> {
+    return this.ask<string>((id) => ({ do: 'describe', id }), PICTURE_MS)
+  }
+
   identity() {
     return this.claim ? { name: this.claim.name, udid: this.claim.udid } : null
   }
@@ -335,6 +340,7 @@ export class IPhone implements DeviceDriver {
     else if (message.is === 'screen') {
       this.screen = { width: message.width, height: message.height }
     } else if (message.is === 'picture') this.wanted.get(message.id)?.(message.png)
+    else if (message.is === 'described') this.wanted.get(message.id)?.(message.json)
     else if (message.is === 'frame') this.frame(message.frame)
     else {
       console.error(`[gui] iPhone helper failed (${message.stage})`, message.detail)

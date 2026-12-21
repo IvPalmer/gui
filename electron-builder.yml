@@ -64,6 +64,8 @@ files:
 extraResources:
   - from: bin/gui
     to: bin/gui
+  - from: bin/gui-native-dev.mjs
+    to: bin/gui-native-dev.mjs
 
 # Where installed copies look for updates (src/main/updates.ts): an R2 bucket served by the
 # usegui.com worker (www/worker.js). An installed copy follows the channel of its own version:

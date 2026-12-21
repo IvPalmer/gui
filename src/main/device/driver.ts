@@ -61,6 +61,8 @@ export interface DeviceDriver {
   screenshot(): Promise<Uint8Array>
   /** Sends a whole picture soon (a JPEG, or an H.264 key frame): someone started watching. */
   refresh(): void
+  /** The accessibility tree of the screen as JSON (an iPhone's, through serve-sim); null when unread. */
+  describe?(): Promise<string | null>
   /** The simulator's name and UDID once claimed, or null. */
   identity?(): DeviceIdentity | null
   /**

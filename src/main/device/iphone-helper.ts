@@ -36,4 +36,5 @@ port.on('message', ({ data }: { data: ToHelper }) => {
   else if (data.do === 'settle') phone?.settle(data.id)
   else if (data.do === 'refresh') phone?.refresh()
   else if (data.do === 'screenshot') void phone?.screenshot(data.id)
+  else if (data.do === 'describe') void phone?.describe(data.id)
 })
