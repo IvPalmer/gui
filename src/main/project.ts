@@ -21,6 +21,13 @@ export const LOCKFILES: [string, PackageManager][] = [
  * last and only count when they don't serve a production build (`next start`).
  */
 const DEV_SCRIPTS = ['dev', 'develop']
+/**
+ * An app that needs a backend can have a `design` script: its dev server on example data, which
+ * is what's wanted here. One that runs something else (a token build) doesn't count.
+ */
+export const DESIGN_SCRIPT = 'design'
+const DESIGN_SERVER =
+  /\b(?:vite(?!\s+(?:build|preview|optimize))|(?:next|astro|nuxt|react-router) dev)\b/
 const WEB_DEV_SCRIPTS = ['web', 'app', 'frontend', 'client', 'site', 'www', 'ui'].flatMap(
   (part) => [`dev:${part}`, `${part}:dev`],
 )
@@ -197,10 +204,12 @@ function scriptOf(pkg: PackageJson | null, name: string): DevScript | null {
 }
 
 /**
- * The package's dev server script: `dev` (or `develop`), else a web app's own (`dev:web`),
+ * The package's dev server script: `design` on example data, else `dev` (or `develop`), else a web app's own (`dev:web`),
  * else `start` or `serve` unless they serve a production build.
  */
 export function chooseDevScript(pkg: PackageJson | null): ScriptChoice {
+  const design = scriptOf(pkg, DESIGN_SCRIPT)
+  if (design && DESIGN_SERVER.test(design.body)) return { script: design, production: null }
   for (const name of [...DEV_SCRIPTS, ...WEB_DEV_SCRIPTS]) {
     const script = scriptOf(pkg, name)
     if (script) return { script, production: null }

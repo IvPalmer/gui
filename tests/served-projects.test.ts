@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nodeListenersIn } from '../src/main/ports'
+import { chooseDevScript } from '../src/main/project'
 import { mapPosition } from '../src/main/source-map-worker'
 import { resolveFrame } from '../src/main/source-resolver'
 
@@ -80,4 +81,13 @@ test.skipIf(process.platform !== 'darwin')('finds a server working in a folder',
   )
   expect((await nodeListenersIn(root)).map((listener) => listener.port)).toEqual([port])
   expect(await nodeListenersIn(other)).toEqual([])
+})
+
+test('an app’s example-data server is what opens, not a design script that serves nothing', () => {
+  const chosen = (design: string) =>
+    chooseDevScript({ scripts: { dev: 'vite', design } }).script?.name
+  expect(chosen('vite --config vite.design.config.js')).toBe('design')
+  expect(chosen('DESIGN=1 next dev')).toBe('design')
+  expect(chosen('vite build --config tokens.js')).toBe('dev')
+  expect(chosen('style-dictionary build')).toBe('dev')
 })
