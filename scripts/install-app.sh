@@ -16,8 +16,16 @@ if ! xcrun actool --version >/dev/null 2>&1; then
   exit 1
 fi
 
-# Without a Developer ID certificate the build gets an ad-hoc signature (electron-builder.yml).
-export CSC_IDENTITY_AUTO_DISCOVERY="${CSC_IDENTITY_AUTO_DISCOVERY:-false}"
+# With a Developer ID certificate the build keeps one identity, so macOS asks for the "Gui Safe
+# Storage" keychain item once, not after every install (the preview is blank until it's answered).
+# Without one it gets an ad-hoc signature (electron-builder.yml).
+if [ -z "${CSC_IDENTITY_AUTO_DISCOVERY:-}" ]; then
+  if security find-identity -v -p codesigning | grep -q "Developer ID Application"; then
+    export CSC_IDENTITY_AUTO_DISCOVERY=true
+  else
+    export CSC_IDENTITY_AUTO_DISCOVERY=false
+  fi
+fi
 bun run build
 # Ignore electron-builder's Node shebang: its ESM dependencies must not use an older
 # Node from the user's shell (for example, a Conda environment).
