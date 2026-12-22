@@ -128,17 +128,22 @@ export class MacApp {
     this.hot = join(derived, 'hot')
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
       process.on(signal, () => {
-        this.stop()
+        this.end()
         process.exit(0)
       })
     }
-    process.on('exit', () => this.stop())
+    process.on('exit', () => this.end())
   }
 
   stop() {
     const app = this.app
     this.app = null
     app?.kill('SIGKILL')
+  }
+
+  end() {
+    this.stop()
+    for (const child of running) child.kill()
   }
 
   /** Takes in saved files, one batch after another. */
@@ -180,7 +185,7 @@ export class MacApp {
 
   // MARK: a real build
 
-  async build() {
+  async build(retries = 5) {
     this.state.building = true
     const started = Date.now()
     this.say(`Building ${this.scheme} for the Mac…`)
@@ -207,6 +212,11 @@ export class MacApp {
     )
     const seconds = ((Date.now() - started) / 1000).toFixed(1)
     if (code !== 0) {
+      // The build of a server just stopped may still be ending.
+      if (output.includes('database is locked') && retries > 0) {
+        await new Promise((done) => setTimeout(done, 2000))
+        return this.build(retries - 1)
+      }
       const errors = [
         ...new Set(output.split('\n').filter((line) => /^(\S.*?: )?error: /.test(line))),
       ]
@@ -538,9 +548,13 @@ export class MacApp {
   }
 }
 
+const running = new Set()
+
 function run(command, args, cwd) {
   return new Promise((done) => {
     const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+    running.add(child)
+    child.on('close', () => running.delete(child))
     const chunks = []
     child.stdout.on('data', (chunk) => chunks.push(chunk))
     child.stderr.on('data', (chunk) => chunks.push(chunk))
