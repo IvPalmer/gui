@@ -1,7 +1,7 @@
 import { parentPort } from 'node:worker_threads'
 import { type RawSourceMap, SourceMapConsumer } from 'source-map-js'
 import { readCapped } from './capped-body'
-import type { MappedPosition, MapRequest } from './source-map-protocol'
+import { type MappedPosition, type MapRequest, NEXT_SOURCE_MAP } from './source-map-protocol'
 
 interface IndexSourceMap {
   version: number | string
@@ -148,12 +148,16 @@ async function fetchMap(
   fetchImpl: typeof fetch = fetch,
 ): Promise<LoadedMap | null> {
   const code = await fetchText(scriptUrl, allowedOrigin, fetchImpl)
-  const ref = code === null ? null : lastSourceMappingUrl(code)
-  if (!ref) return null
+  // Next's endpoint answers with the map itself.
+  const isMap = new URL(scriptUrl).pathname === NEXT_SOURCE_MAP
+  const ref = code === null || isMap ? null : lastSourceMappingUrl(code)
+  if (!ref && !isMap) return null
 
   let text: string | null
   let baseUrl = scriptUrl
-  if (ref.startsWith('data:')) {
+  if (!ref) {
+    text = code
+  } else if (ref.startsWith('data:')) {
     text = decodeDataUrl(ref)
   } else {
     baseUrl = new URL(ref, scriptUrl).href

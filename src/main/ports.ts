@@ -80,6 +80,35 @@ export async function listenersOf(root: number): Promise<PortListener[] | null> 
   return listeners
 }
 
+/**
+ * TCP listeners of the JavaScript processes working in `dir` itself, whoever started them: a
+ * dev server the project already had running. Mac only; none elsewhere.
+ */
+export async function nodeListenersIn(dir: string): Promise<PortListener[]> {
+  if (!IS_MAC) return []
+  const out = await run('/usr/sbin/lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpcn'])
+  const listeners: PortListener[] = []
+  let pid = 0
+  let runsScripts = false
+  for (const line of out?.split('\n') ?? []) {
+    if (line.startsWith('p')) pid = Number(line.slice(1))
+    else if (line.startsWith('c')) runsScripts = /^c(?:node|bun|deno|next-server)/.test(line)
+    else if (line.startsWith('n') && pid && runsScripts) {
+      const address = parseAddress(line.slice(1))
+      if (address) listeners.push({ pid, ...address })
+    }
+  }
+  if (listeners.length === 0) return []
+  const pids = [...new Set(listeners.map((listener) => listener.pid))].join(',')
+  const cwds = await run('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-Fpn', '-p', pids])
+  const here = new Set<number>()
+  for (const line of cwds?.split('\n') ?? []) {
+    if (line.startsWith('p')) pid = Number(line.slice(1))
+    else if (line === `n${dir}`) here.add(pid)
+  }
+  return listeners.filter((listener) => here.has(listener.pid))
+}
+
 export interface ProcReader {
   readFile(path: string): Promise<string>
   readdir(path: string): Promise<string[]>

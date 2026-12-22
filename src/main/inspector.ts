@@ -205,8 +205,13 @@ const REACT_INFO = `async function () {
   let debugSource = null
   if (key) {
     const fiber = el[key]
-    for (let f = fiber, steps = 0; f && !debugStack && !debugSource && steps < 50; f = f._debugOwner || null, steps++) {
-      if (f._debugStack && typeof f._debugStack.stack === 'string') debugStack = f._debugStack.stack
+    // A library's component (a router's Link) has the element: who used it comes next.
+    let stacks = 0
+    for (let f = fiber, steps = 0; f && stacks < 6 && !debugSource && steps < 50; f = f._debugOwner || null, steps++) {
+      if (f._debugStack && typeof f._debugStack.stack === 'string') {
+        debugStack = (debugStack ? debugStack + '\\n' : '') + f._debugStack.stack.slice(0, 4000)
+        stacks++
+      }
       if (f._debugSource) debugSource = { fileName: f._debugSource.fileName, lineNumber: f._debugSource.lineNumber, columnNumber: f._debugSource.columnNumber }
     }
     // Owner chain = who rendered this (skips providers and pass-through wrappers).

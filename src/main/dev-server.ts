@@ -15,7 +15,14 @@ import {
 import { EXPO_ENV, expoServerAt, takeExpoPort } from './expo-server'
 import { commandShell } from './os'
 import { Output } from './output'
-import { listenersOf, listenersOn, loopbackFor, portOpen, processGroups } from './ports'
+import {
+  listenersOf,
+  listenersOn,
+  loopbackFor,
+  nodeListenersIn,
+  portOpen,
+  processGroups,
+} from './ports'
 import { spawnPty } from './process'
 import { endProcessGroups } from './process-groups'
 import { getShellEnv, loginShellPath } from './shell-env'
@@ -163,6 +170,21 @@ export class DevServer extends EventEmitter<DevServerEvents> {
     this.fixedUrl = url
     const run = ++this.run
     const env = await getShellEnv()
+    const running = url || expo ? null : await this.findRunning()
+    if (run !== this.run) return
+    if (running) {
+      this.write(`\r\n${ESC}[2mAlready running at ${running}${ESC}[0m\r\n`)
+      this.update({
+        status: 'running',
+        command,
+        url: running,
+        exitCode: null,
+        lastLine: `Already running at ${running}`,
+        errorLine: '',
+        cameUp: true,
+      })
+      return
+    }
     const taken = expo?.portArg ? await takeExpoPort().catch(() => null) : null
     const own = expo?.port ?? null
     // The CLI would ask for another port, and nobody answers it.
@@ -328,7 +350,11 @@ export class DevServer extends EventEmitter<DevServerEvents> {
    */
   stop(): Promise<void> {
     const proc = this.proc
-    if (!proc) return Promise.resolve()
+    if (!proc) {
+      // Someone else's server, only shown here: it goes on, the preview lets go of it.
+      if (this.state.status === 'running') this.update({ status: 'idle', url: null })
+      return Promise.resolve()
+    }
     this.stopping = true
     return endProcessGroups([proc], 'SIGTERM', STOP_GRACE_MS)
   }
@@ -537,6 +563,20 @@ export class DevServer extends EventEmitter<DevServerEvents> {
     if (!ours || !listeners.some((l) => groups.get(l.pid) !== pid)) return url
     parsed.hostname = loopbackFor(ours.host)
     return parsed.toString()
+  }
+
+  /**
+   * The page of a dev server already running in this folder. A second one would fail on its
+   * port or its lock, and can break the first by rebuilding the cache they share.
+   */
+  private async findRunning(): Promise<string | null> {
+    for (const { port, host } of await nodeListenersIn(this.cwd)) {
+      for (const scheme of ['http', 'https']) {
+        const url = `${scheme}://localhost:${port}/`
+        if ((await probePage(url, loopbackFor(host))) === 'page') return url
+      }
+    }
+    return null
   }
 
   /** What a failed run says went wrong (`DevServerState.errorLine`), cut short. */
