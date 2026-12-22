@@ -66,6 +66,10 @@ extraResources:
     to: bin/gui
   - from: bin/gui-native-dev.mjs
     to: bin/gui-native-dev.mjs
+  - from: bin/gui-native-mac.mjs
+    to: bin/gui-native-mac.mjs
+  - from: bin/gui-native-mac.html
+    to: bin/gui-native-mac.html
 
 # Where installed copies look for updates (src/main/updates.ts): an R2 bucket served by the
 # usegui.com worker (www/worker.js). An installed copy follows the channel of its own version:

@@ -1,6 +1,7 @@
 // The dev server of a native iOS app (an Xcode project), as Gui runs it: builds the app for the
 // iOS Simulator, builds it again when a source file changes, and serves what was built to Gui
-// at /gui-native.json. Gui's phone installs and relaunches each new build (main/native-ios.ts).
+// at /gui-native.json. A project whose Mac app can draw without a window shows that at / too
+// (gui-native-mac.mjs), and builds for the phone once it is asked for. Gui's phone installs and relaunches each new build (main/native-ios.ts).
 //
 //   gui-native-dev.mjs --project App.xcodeproj [--scheme App] [--port 4100]
 //
@@ -12,6 +13,7 @@ import { watch } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
+import { drawsWithoutWindow, MacApp } from './gui-native-mac.mjs'
 
 const args = process.argv.slice(2)
 const option = (name) => {
@@ -190,29 +192,79 @@ function build() {
 }
 
 let timer = null
+let waiting = new Set()
+/** When Gui's phone last asked for its app: with a Mac app to show, it's built only while wanted. */
+let phoneAsked = 0
 function changed(file) {
   if (!file || IGNORED.test(file) || !BUILT.has(extname(file).toLowerCase())) return
+  waiting.add(join(root, file))
   clearTimeout(timer)
-  timer = setTimeout(build, 400)
+  timer = setTimeout(
+    () => {
+      const paths = [...waiting]
+      waiting = new Set()
+      mac?.changed(paths)
+      if (!mac || Date.now() - phoneAsked < 10_000) build()
+      else if (state.scheme) stalePhone = true
+    },
+    mac ? 120 : 400,
+  )
+}
+let stalePhone = true
+
+function startPhone() {
+  try {
+    state.scheme = chooseScheme()
+    const app = appOf(state.scheme)
+    if (!app) throw new Error(`The scheme ${state.scheme} doesn't build an iOS app.`)
+    Object.assign(state, { app: app.path, id: app.id })
+    dest = destination()
+  } catch (error) {
+    say(String(error.message ?? error))
+    if (!mac) process.exit(1)
+    state.error = String(error.message ?? error)
+  }
+}
+let dest = ''
+
+/** The scheme of the project's Mac app, by its platform. */
+function macScheme() {
+  const listed = JSON.parse(xcodebuild(['-list', '-json']))
+  const schemes = (listed.project ?? listed.workspace)?.schemes ?? []
+  const ranked = [...schemes].sort((a, b) => Number(/mac/i.test(b)) - Number(/mac/i.test(a)))
+  return ranked.find((scheme) => {
+    try {
+      return JSON.parse(
+        xcodebuild(['-scheme', scheme, '-configuration', 'Debug', '-showBuildSettings', '-json']),
+      ).some(
+        ({ buildSettings: s }) =>
+          s.WRAPPER_EXTENSION === 'app' && (s.SUPPORTED_PLATFORMS ?? '').includes('macosx'),
+      )
+    } catch {
+      return false
+    }
+  })
 }
 
-try {
-  state.scheme = chooseScheme()
-  const app = appOf(state.scheme)
-  if (!app) throw new Error(`The scheme ${state.scheme} doesn't build an iOS app.`)
-  Object.assign(state, { app: app.path, id: app.id })
-} catch (error) {
-  say(String(error.message ?? error))
-  process.exit(1)
-}
-const dest = destination()
+const desktop = drawsWithoutWindow(root) ? macScheme() : null
+const mac = desktop
+  ? new MacApp({ root, source, scheme: desktop, derived: `${derived}-mac`, say })
+  : null
+if (!mac) startPhone()
 
-const server = createServer((request, response) => {
+const server = createServer(async (request, response) => {
   if (request.url === '/gui-native.json') {
+    phoneAsked = Date.now()
+    if (mac && !state.scheme && !state.error) startPhone()
+    if (mac && stalePhone && state.scheme) {
+      stalePhone = false
+      build()
+    }
     response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
     response.end(JSON.stringify(state))
     return
   }
+  if (await mac?.respond(request, response)) return
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
   response.end(
     `<!doctype html><meta charset="utf-8"><title>${state.scheme}</title>` +
@@ -222,6 +274,7 @@ const server = createServer((request, response) => {
 })
 server.listen(port, '127.0.0.1', () => {
   say(`Local: http://127.0.0.1:${server.address().port}/`)
-  build()
+  if (mac) mac.changed([])
+  else build()
   watch(root, { recursive: true }, (_event, file) => changed(file))
 })

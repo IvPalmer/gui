@@ -43,7 +43,7 @@ describe('a native iOS project', () => {
     const root = folder({ 'App.xcodeproj/project.pbxproj': '' })
     expect(await findXcodeProject(root)).toBe('App.xcodeproj')
     const { project } = await detectProject(root)
-    expect(project.native).toEqual({ project: 'App.xcodeproj' })
+    expect(project.native).toEqual({ project: 'App.xcodeproj', desktop: false })
     expect(project.devCommand).toContain('gui-native-dev.mjs')
     expect(project.devCommand).toContain("--project 'App.xcodeproj'")
   })

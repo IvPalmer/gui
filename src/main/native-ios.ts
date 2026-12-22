@@ -23,6 +23,17 @@ export async function findXcodeProject(root: string): Promise<string | null> {
   return workspace ?? names.find((name) => name.endsWith('.xcodeproj')) ?? null
 }
 
+/**
+ * Whether the project's Mac app draws without a window when asked (GUI_DESIGN_PORT), so the dev
+ * server can show it as a page (bin/gui-native-mac.mjs).
+ */
+export async function showsOnDesktop(root: string): Promise<boolean> {
+  return (await sourceFiles(root)).some(({ text }) => text.includes('GUI_DESIGN_PORT'))
+}
+
+/** Tells an app it's here to be designed: one with example data shows that (a user default). */
+const DESIGN = ['-GuiDesign', 'YES']
+
 const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 
 /** Where Gui keeps the dev server's script: in the app once packaged, in the repo otherwise. */
@@ -89,7 +100,7 @@ export async function openNativeApp(url: string, phone: Opening): Promise<Device
   const driver = await phone.ready()
   if (!driver) return null
   const launch = ({ app, id, build }: Built) =>
-    driver.launch({ id: id ?? '', path: app ?? '', version: `gui-${build}`, refused: '' }, [])
+    driver.launch({ id: id ?? '', path: app ?? '', version: `gui-${build}`, refused: '' }, DESIGN)
   await launch(now)
   void (async () => {
     let last = now.build
