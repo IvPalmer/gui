@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, posix, relative, sep } from 'node:path'
 import type { PackageManager, ProjectInfo, WorkspaceApp } from '../shared/types'
 import type { Framework } from './analytics-queue'
-import { findXcodeProject, nativeDevCommand } from './native-ios'
+import { findXcodeProject, nativeDevCommand, showsOnDesktop } from './native-ios'
 
 export const LOCKFILES: [string, PackageManager][] = [
   ['bun.lock', 'bun'],
@@ -769,7 +769,11 @@ export async function detectProject(
     const xcode = !project.devCommand && !project.expo && (await findXcodeProject(root))
     if (xcode) {
       return {
-        project: { ...project, devCommand: nativeDevCommand(xcode), native: { project: xcode } },
+        project: {
+          ...project,
+          devCommand: nativeDevCommand(xcode),
+          native: { project: xcode, desktop: await showsOnDesktop(root) },
+        },
         apps: [],
         choosing: false,
       }

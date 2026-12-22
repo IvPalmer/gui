@@ -179,9 +179,10 @@ export interface ProjectInfo {
   expo: ExpoStart | null
   /**
    * A native iOS app, which a phone shows as Xcode builds it: its Xcode project or workspace
-   * (POSIX path relative to the root). Null for any other.
+   * (POSIX path relative to the root). `desktop` when its Mac app also shows on the page. Null for
+   * any other.
    */
-  native: { project: string } | null
+  native: { project: string; desktop: boolean } | null
 }
 
 export interface ExpoStart {

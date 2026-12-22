@@ -1,0 +1,136 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Mac app</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: Canvas; color-scheme: light dark; font: 13px -apple-system; }
+  #app { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  #app > img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+  #views, #views div { position: absolute; }
+  #views { inset: 0; }
+  #views div { color: transparent; overflow: hidden; white-space: nowrap; user-select: none; }
+  #note { position: fixed; left: 12px; bottom: 12px; max-width: 70%; padding: 8px 12px; border-radius: 8px; background: #000c; color: #fff; white-space: pre-wrap; font: 12px ui-monospace; pointer-events: none; }
+  #note:empty { display: none; }
+</style>
+<div id="app"><img alt="" draggable="false"><div id="views"></div></div>
+<div id="note">Building the app…</div>
+<script>
+  const app = document.getElementById('app')
+  const image = app.querySelector('img')
+  const views = document.getElementById('views')
+  const note = document.getElementById('note')
+  const LEAST = { w: 900, h: 600 }   // under this the app is drawn whole, smaller
+  let scale = 1, build = -1, frame = 0, drawn = ''
+  const post = (path) => fetch('/mac' + path, { method: 'POST' }).catch(() => {})
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms))
+
+  function fit() {
+    const w = Math.max(LEAST.w, innerWidth), h = Math.max(LEAST.h, Math.round(innerHeight * w / innerWidth))
+    scale = innerWidth / w
+    Object.assign(app.style, { width: w + 'px', height: h + 'px', transform: `scale(${scale})` })
+    return post(`/size?w=${w}&h=${h}`)
+  }
+  const dark = matchMedia('(prefers-color-scheme: dark)')
+  const theme = () => post(`/theme?dark=${dark.matches ? 1 : 0}`)
+  dark.addEventListener('change', theme)
+  let resizing
+  addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(fit, 60) })
+
+  const at = (event) => `x=${event.clientX / scale}&y=${event.clientY / scale}`
+  addEventListener('click', (event) => { event.preventDefault(); post('/press?' + at(event)) })
+  let dx = 0, dy = 0, last = null
+  addEventListener('wheel', (event) => {
+    event.preventDefault()
+    dx += event.deltaX / scale; dy += event.deltaY / scale
+    if (last) { last = event; return }
+    last = event
+    requestAnimationFrame(async () => {
+      const [x, y] = [dx, dy]; dx = dy = 0
+      const from = last
+      await post(`/scroll?${at(from)}&dx=${x}&dy=${y}`)
+      last = null
+    })
+  }, { passive: false })
+
+  /** One element per view, inside the view around it; kept across updates so a selection stays. */
+  function place({ views: list, said }) {
+    const within = (a, b) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.w <= b.x + b.w + 1 && a.y + a.h <= b.y + b.h + 1
+    const stack = [{ x: 0, y: 0, w: 1e6, h: 1e6, path: '' }]
+    const nodes = []
+    for (const view of list) {
+      while (stack.length > 1 && !within(view, stack.at(-1))) stack.pop()
+      const parent = stack.at(-1)
+      const node = { ...view, parent, count: {} }
+      parent.count ??= {}
+      const n = parent.count[view.name] = (parent.count[view.name] ?? 0) + 1
+      node.key = `${parent.key ?? ''}/${view.name}#${n}`
+      nodes.push(node); stack.push(node)
+    }
+    for (const text of said) {
+      let parent = null
+      for (const node of nodes) if (!node.text && within(text, node) && (!parent || node.w * node.h <= parent.w * parent.h)) parent = node
+      const source = text.wrote ?? parent
+      if (!source) continue
+      const key = `${parent?.key ?? ''}/"${text.text}"`
+      nodes.push({ ...text, name: text.text, file: source.file, line: source.line, column: source.column, parent, key })
+    }
+    const had = new Map([...views.querySelectorAll('div')].map((el) => [el.dataset.key, el]))
+    const made = new Map()
+    for (const node of nodes) {
+      const el = had.get(node.key) ?? document.createElement('div')
+      if (made.has(node.key)) continue
+      had.delete(node.key); made.set(node.key, el)
+      const inside = node.parent?.key ? made.get(node.parent.key) : views
+      const [px, py] = node.parent?.key ? [node.parent.x, node.parent.y] : [0, 0]
+      el.dataset.key = node.key
+      el.setAttribute('data-astro-source-file', node.file)
+      el.setAttribute('data-astro-source-loc', `${node.line}:${node.column ?? 1}`)
+      if (node.text) { if (el.textContent !== node.text) el.textContent = node.text; el.setAttribute('role', node.role === 'AXButton' ? 'button' : 'text') }
+      else el.setAttribute('aria-label', node.name)
+      const style = `left:${node.x - px}px;top:${node.y - py}px;width:${node.w}px;height:${node.h}px`
+      if (el.getAttribute('style') !== style) el.setAttribute('style', style)
+      if (el.parentNode !== inside) inside.append(el)
+    }
+    for (const el of had.values()) el.remove()
+  }
+
+  async function pixels() {
+    for (;;) {
+      const response = await fetch(`/mac/frame?after=${frame}`).catch(() => null)
+      if (!response?.ok) { frame = 0; await wait(300); continue }
+      const next = Number(response.headers.get('x-frame'))
+      const blob = await response.blob()
+      if (next === frame) continue
+      frame = next
+      const url = URL.createObjectURL(blob), old = image.src
+      image.src = url
+      await image.decode().catch(() => {})
+      if (old) URL.revokeObjectURL(old)
+      stale = true
+    }
+  }
+  let stale = true
+  async function elements() {
+    for (;;) {
+      if (stale) {
+        stale = false
+        const text = await fetch('/mac/screen').then((r) => r.ok ? r.text() : '').catch(() => '')
+        if (text && text !== drawn) { drawn = text; place(JSON.parse(text)) }
+        if (!text) stale = true
+      }
+      await wait(150)
+    }
+  }
+  let slow = 0
+  async function status() {
+    for (;;) {
+      const state = await fetch('/mac/state').then((r) => r.json()).catch(() => null)
+      if (state) {
+        slow = state.building ? slow + 1 : 0
+        note.textContent = state.error ?? (state.building ? (state.build ? (slow > 4 ? 'Rebuilding…' : '') : 'Building the app…') : '')
+        if (state.build !== build) { build = state.build; await fit(); await theme(); stale = true }
+      }
+      await wait(400)
+    }
+  }
+  status(); pixels(); elements()
+</script>
