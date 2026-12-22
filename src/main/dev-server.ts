@@ -25,6 +25,7 @@ import {
 } from './ports'
 import { spawnPty } from './process'
 import { endProcessGroups } from './process-groups'
+import { DESIGN_SCRIPT } from './project'
 import { getShellEnv, loginShellPath } from './shell-env'
 import { validateStartCommandUrl } from './start-commands'
 import { isRunnerLine, looksLikeError } from './startup'
@@ -170,7 +171,9 @@ export class DevServer extends EventEmitter<DevServerEvents> {
     this.fixedUrl = url
     const run = ++this.run
     const env = await getShellEnv()
-    const running = url || expo ? null : await this.findRunning()
+    // The one with example data isn't the one already running.
+    const ownServer = url || expo || command.endsWith(` run ${DESIGN_SCRIPT}`)
+    const running = ownServer ? null : await this.findRunning()
     if (run !== this.run) return
     if (running) {
       this.write(`\r\n${ESC}[2mAlready running at ${running}${ESC}[0m\r\n`)
