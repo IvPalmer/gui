@@ -25,7 +25,12 @@ import {
   type PlatformFontUsage,
 } from './inspect-details'
 import { awaitCapture } from './page-capture'
-import { normalizeSourcePath, projectRelativePath, resolveStack } from './source-resolver'
+import {
+  normalizeSourcePath,
+  projectRelativePath,
+  resolveJsxPlace,
+  resolveStack,
+} from './source-resolver'
 
 const COMMAND_TIMEOUT_MS = 15_000
 /** Gui's accent for the current appearance, as the protocol takes colors. */
@@ -230,7 +235,9 @@ const REACT_INFO = `async function () {
       if (name && !internal.test(name) && componentStack[componentStack.length - 1] !== name) componentStack.push(name)
     }
   }
-  return { selector: path.join(' > '), componentStack, debugStack, debugSource }
+  // Vite's client, in the page of any app it serves (see resolveJsxPlace).
+  const vite = !!debugSource && performance.getEntriesByType('resource').some((r) => r.name.includes('/@vite/client'))
+  return { selector: path.join(' > '), componentStack, debugStack, debugSource, vite }
 }`
 
 /**
@@ -418,6 +425,8 @@ interface ReactInfo {
   componentStack: string[]
   debugStack: string | null
   debugSource: { fileName: string; lineNumber: number; columnNumber?: number } | null
+  /** The page is served by Vite, whose React plugin shifts `debugSource`'s lines */
+  vite: boolean
 }
 
 /** An element's source attributes (see SOURCE_ATTRIBUTES); page data, unverified. */
@@ -1411,6 +1420,7 @@ function parseReactInfo(value: unknown): ReactInfo | null {
     componentStack,
     debugStack: typeof raw.debugStack === 'string' ? raw.debugStack.slice(0, 20_000) : null,
     debugSource,
+    vite: raw.vite === true,
   }
 }
 
@@ -1513,12 +1523,12 @@ async function locateSource(
   if (debugSource) {
     const file = normalizeSourcePath(debugSource.fileName, projectRoot, remote)
     if (file && (remote || (projectRoot && (await isFile(join(projectRoot, file)))))) {
-      return {
-        file,
-        line: debugSource.lineNumber,
-        column: debugSource.columnNumber,
-        approximate: false,
+      const { lineNumber: line, columnNumber: column } = debugSource
+      if (react.vite && devOrigin && projectRoot && !remote && column !== undefined) {
+        const place = await resolveJsxPlace(join(projectRoot, file), line, column, devOrigin)
+        if (place) return { file, ...place, approximate: false }
       }
+      return { file, line, column, approximate: false }
     }
   }
   if (!debugStack) return null

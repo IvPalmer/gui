@@ -148,6 +148,16 @@ async function fetchMap(
   fetchImpl: typeof fetch = fetch,
 ): Promise<LoadedMap | null> {
   const code = await fetchText(scriptUrl, allowedOrigin, fetchImpl)
+  return mapOf(code, scriptUrl, allowedOrigin, fetchImpl)
+}
+
+/** The map of the script `code`, fetched from `scriptUrl`. */
+async function mapOf(
+  code: string | null,
+  scriptUrl: string,
+  allowedOrigin?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<LoadedMap | null> {
   // Next's endpoint answers with the map itself.
   const isMap = new URL(scriptUrl).pathname === NEXT_SOURCE_MAP
   const ref = code === null || isMap ? null : lastSourceMappingUrl(code)
@@ -207,9 +217,37 @@ export async function mapPosition(
   fetchImpl: typeof fetch = fetch,
 ): Promise<MappedPosition | null> {
   const loaded = await loadMap(scriptUrl, allowedOrigin, fetchImpl)
-  if (!loaded) return null
   // V8 columns are 1-based, source-map columns 0-based
-  const generated = { line, column: Math.max(0, column - 1) }
+  return loaded && originalOf(loaded, { line, column: Math.max(0, column - 1) })
+}
+
+/**
+ * Where the JSX that `scriptUrl` places at `line` and `column` was written. Vite's React plugin
+ * puts its refresh code on top of a file before the JSX is compiled, so the place React 18 is
+ * given counts those lines too. The script's map knows better: it's asked about the code that
+ * names the place.
+ */
+export async function mapJsxPlace(
+  scriptUrl: string,
+  line: number,
+  column: number,
+  allowedOrigin?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<MappedPosition | null> {
+  const code = await fetchText(scriptUrl, allowedOrigin, fetchImpl)
+  if (code === null) return null
+  const at = code.search(new RegExp(`\\blineNumber:\\s*${line},\\s*columnNumber:\\s*${column}\\b`))
+  if (at < 0) return null
+  const loaded = await mapOf(code, scriptUrl, allowedOrigin, fetchImpl)
+  const above = code.slice(0, at).split('\n')
+  return loaded && originalOf(loaded, { line: above.length, column: above.at(-1)?.length ?? 0 })
+}
+
+/** The original of a position in a script; its column is 0-based, the answer's 1-based. */
+function originalOf(
+  loaded: LoadedMap,
+  generated: { line: number; column: number },
+): MappedPosition | null {
   for (const bias of [
     SourceMapConsumer.GREATEST_LOWER_BOUND,
     SourceMapConsumer.LEAST_UPPER_BOUND,
@@ -227,9 +265,9 @@ export async function mapPosition(
   return null
 }
 
-parentPort?.on('message', async ({ scriptUrl, line, column, allowedOrigin }: MapRequest) => {
+parentPort?.on('message', async ({ scriptUrl, line, column, allowedOrigin, jsx }: MapRequest) => {
   try {
-    const result = await mapPosition(scriptUrl, line, column, allowedOrigin)
+    const result = await (jsx ? mapJsxPlace : mapPosition)(scriptUrl, line, column, allowedOrigin)
     parentPort?.postMessage({ result })
   } catch {
     // Malformed/unavailable maps fall back to approximate locations in the caller.

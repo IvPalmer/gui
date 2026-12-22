@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nodeListenersIn } from '../src/main/ports'
 import { chooseDevScript } from '../src/main/project'
-import { mapPosition } from '../src/main/source-map-worker'
+import { mapJsxPlace, mapPosition } from '../src/main/source-map-worker'
 import { resolveFrame } from '../src/main/source-resolver'
 
 const cleanups: (() => void)[] = []
@@ -67,6 +67,17 @@ test('Next’s endpoint answers with the map itself', async () => {
     line: 3,
     column: 1,
   })
+})
+
+test('an element is where its file has it, not where Vite’s refresh code moved it', async () => {
+  // The JSX's own line (4) is mapped; React was given line 23, 19 of them the plugin's.
+  const map = { version: 3, sources: ['App.jsx'], names: [], mappings: 'AAGI' }
+  const code = `jsxDEV("h1", {}, void 0, false, { lineNumber: 23,  columnNumber: 5 }, this)
+//# sourceMappingURL=data:application/json;base64,${btoa(JSON.stringify(map))}`
+  const fetched = (async () => new Response(code)) as unknown as typeof fetch
+  const url = `${ORIGIN}/@fs/p/src/App.jsx`
+  expect(await mapJsxPlace(url, 23, 5, undefined, fetched)).toMatchObject({ line: 4, column: 5 })
+  expect(await mapJsxPlace(url, 24, 5, undefined, fetched)).toBeNull()
 })
 
 test.skipIf(process.platform !== 'darwin')('finds a server working in a folder', async () => {
