@@ -1,9 +1,9 @@
 import { realpathSync } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { readdir, stat } from 'node:fs/promises'
 import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BackgroundWorker } from './background-worker'
-import type { MappedPosition, MapRequest } from './source-map-protocol'
+import { type MappedPosition, type MapRequest, NEXT_SOURCE_MAP } from './source-map-protocol'
 
 export interface StackFrame {
   url: string
@@ -202,6 +202,18 @@ export async function resolveFrame(
     if (!Number.isInteger(line) || line < 1) return null
     const remote = options.remote === true
     const allowedOrigin = exactOrigin(options.allowedOrigin) ?? undefined
+
+    // What a Next server component wrote is in a script on the server: its dev server has the map.
+    const next = remote ? allowedOrigin : exactOrigin(origin)
+    if (next && /^(?:webpack-internal:|file:.*\/\.next\/)/i.test(url)) {
+      const mapper = options.map ?? mapPosition
+      const script = `${next}${NEXT_SOURCE_MAP}?filename=${encodeURIComponent(url)}`
+      const mapped = await mapper(script, line, column, allowedOrigin)
+      const rel = mapped && normalizeSourcePath(mapped.source, projectRoot, remote)
+      const loc =
+        mapped && (await locate(rel, mapped.line, mapped.column, false, projectRoot, remote))
+      if (loc) return loc
+    }
 
     if (/^webpack-internal:/i.test(url)) {
       return await locate(
@@ -429,7 +441,21 @@ async function locate(
     if (!(await isFile(join(projectRoot, file)))) continue
     return column === undefined ? { file, line, approximate } : { file, line, column, approximate }
   }
-  return null
+  const file = await inServedFolder(rel, projectRoot)
+  if (!file) return null
+  return column === undefined ? { file, line, approximate } : { file, line, column, approximate }
+}
+
+/** A dev server may serve a folder of the project (`vite web`): `src/App.tsx` is web/src/App.tsx. */
+async function inServedFolder(rel: string, projectRoot: string): Promise<string | null> {
+  const entries = await readdir(projectRoot, { withFileTypes: true }).catch(() => [])
+  const found: string[] = []
+  for (const entry of entries) {
+    if (!entry.isDirectory() || /^(?:\.|node_modules$|dist$|build$|out$)/.test(entry.name)) continue
+    if (await isFile(join(projectRoot, entry.name, rel))) found.push(`${entry.name}/${rel}`)
+  }
+  // Two that fit: no telling which.
+  return found.length === 1 ? (found[0] ?? null) : null
 }
 
 /** Main only exchanges small positions; parsing and map caches live in the worker. */

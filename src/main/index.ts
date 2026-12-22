@@ -1823,6 +1823,12 @@ function lockDownSessions() {
     }
   }
   lockPreviewPartition(PREVIEW_PARTITION, isLoopback)
+  // A dev server's own certificate, often for another name than localhost. Only on this machine.
+  session
+    .fromPartition(PREVIEW_PARTITION)
+    .setCertificateVerifyProc(({ hostname }, callback) =>
+      callback(['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname) ? 0 : -3),
+    )
   // A preview pinned to 127.0.0.1 or [::1] still reaches Next.js's dev resources and HMR.
   session.fromPartition(PREVIEW_PARTITION).webRequest.onBeforeSendHeaders(
     {

@@ -11,3 +11,6 @@ export interface MappedPosition {
   line: number
   column: number | undefined
 }
+
+/** Where Next's dev server gives the map of a script only it has (`?filename=`). */
+export const NEXT_SOURCE_MAP = '/__nextjs_source-map'
