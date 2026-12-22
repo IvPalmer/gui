@@ -240,7 +240,9 @@ export class MacApp {
     this.jobs = existsSync(saved)
       ? await this.frontendJobs(shellWords(readFileSync(saved, 'utf8')))
       : null
-    Object.assign(this.state, { build: this.state.build + 1, building: false, error: null })
+    // An app that stopped meanwhile has said so: that stays on the page.
+    const error = this.app ? null : this.state.error
+    Object.assign(this.state, { build: this.state.build + 1, building: false, error })
     this.say(`Built ${this.scheme} for the Mac in ${seconds}s`)
   }
 

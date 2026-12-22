@@ -284,6 +284,27 @@ export async function resolveStack(
   return null
 }
 
+/**
+ * Where the JSX that Vite's `file` (absolute) places at `line` and `column` was written, in
+ * that same file; null when its map can't say. See `mapJsxPlace`.
+ */
+export async function resolveJsxPlace(
+  file: string,
+  line: number,
+  column: number,
+  origin: string,
+): Promise<{ line: number; column?: number } | null> {
+  const server = exactOrigin(origin)
+  if (!server) return null
+  const path = file.replace(/\\/g, '/').replace(/^\/?/, '/')
+  const scriptUrl = `${server}/@fs${path.split('/').map(encodeURIComponent).join('/')}`
+  const mapped = await mapWorker.run({ scriptUrl, line, column, jsx: true }).catch(() => null)
+  const name = (at: string) => safeDecode(stripQuery(at)).split('/').at(-1)
+  return mapped && name(mapped.source) === name(path)
+    ? { line: mapped.line, column: mapped.column }
+    : null
+}
+
 // --- path helpers ---
 
 function safeDecode(value: string): string {
